@@ -262,6 +262,27 @@ Nenhum caminho é interpolado no corpo do `.ps1` — todos entram como parâmetr
 **ASCII puro** (o PowerShell 5.1 lê `.ps1` sem BOM na codepage ANSI). Caminhos vindos de `user://`
 passam por `ProjectSettings.globalize_path()` antes de ir ao PowerShell.
 
+## Ícone
+
+O ícone do PUG vem do repositório **privado** `smithofpaws/geoinfra-iconografia` (pasta `pug/`),
+que guarda a identidade visual de todos os programas do grupo GeoInfra. Aqui só existem cópias,
+em `icone/`:
+
+- `icone/pug.svg` ← `pug/pug.svg`: é o `config/icon` do `project.godot` (janela fora do Windows,
+  editor).
+- `icone/pug.ico` ← `pug/windows/pug.ico`: é o `config/windows_native_icon` (barra de tarefas e
+  título no Windows). Os presets Windows deixam `application/icon` **vazio de propósito**: o Godot
+  usa o `windows_native_icon` também para o ícone do `.exe`, e assim o caminho mora num lugar só.
+  O `.exe` recebe 6 dos 9 tamanhos do `.ico` (16, 32, 48, 64, 128 e 256); o `.ico` inteiro vai
+  para o PCK sem regra no `include_filter`, porque o Godot inclui `*.ico` sozinho.
+
+**Nunca edite, redesenhe ou regere o ícone aqui.** A mudança se faz na iconografia e depois se
+copia com `python .tools/conferir_icone.py --atualizar` (sem argumento, o script só confere e sai
+com 1 se algo diferir). Um hook `SessionStart` em `.claude/settings.json` roda a conferência no
+início de toda sessão do Claude e avisa quando a iconografia tem versão nova. A atualização é um
+commit só, citando o commit da iconografia. O script precisa do `git` com acesso ao GitHub (o
+repositório é privado); sem acesso, o hook avisa e a sessão segue.
+
 ## Registro INPI
 
 - **GRU:** 29409192354476831 (Serviço 730 - Registro de Software)

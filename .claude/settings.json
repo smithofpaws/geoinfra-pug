@@ -86,6 +86,17 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python .tools/conferir_icone.py --hook",
+            "timeout": 60,
+            "statusMessage": "Conferindo o icone na iconografia"
+          }
+        ]
       }
     ],
     "SubagentStop": [
