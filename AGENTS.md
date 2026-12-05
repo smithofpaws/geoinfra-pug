@@ -2,6 +2,12 @@
 
 Instruções para o assistente ao trabalhar neste projeto.
 
+> **Teto deste arquivo e do FORMATACAO.md:** os dois entram em toda sessão e em todo
+> agente do pipeline. O teto de cada um mora em `.tools/teto_markdown.py`; acima dele, a
+> fase Compact do pipeline o reduz sozinha depois de um card aprovado. Aqui entra só regra
+> que vale para qualquer card; detalhe de uma área vai para `.claude/rules/<tema>.md`, com
+> `paths:` (carregado só quando um arquivo da área é lido), e histórico fica no git.
+
 ## Preferências de arquitetura
 
 - **Constantes e configurações** Vão em `base_config.json`, não em `GV` (globals.gd). Globals só se extremamente necessário;
@@ -323,6 +329,14 @@ uma ideia vira card pela entrevista da skill `godot-session-setup`.
   `godot-gdscript-dev` (TDD), `godot-code-review` (findings com `blocking`) e
   `godot-smoke-test` (PNG por AC + diff de log). Só aceita card `ready`. O `root`
   (caminho absoluto do checkout) é obrigatório, porque muda de máquina para máquina.
+- **Fila automática:** só as sessões que o runner abre (`.tools\run_queue.bat` →
+  `.tools/queue_runner.py`, com `PUG_QUEUE_RUNNER=1`) rodam o pipeline; uma conversa
+  só lança o runner (decisão do dev de 2026-12-05). Cada sessão é um `claude -p` novo,
+  na conta de quem lançou. O hook de `Workflow` recusa outro card acima de **40% de
+  contexto**: a sessão fecha o card, commita o handoff e encerra, e o runner abre outra.
+  No limite de uso da conta, o runner dorme até o reset e retoma o card em voo
+  (`args.resume`). Card bloqueado para a fila. Estado em `.claude/queue/` (gitignored);
+  detalhe na skill `godot-session-setup`, seção "Modo fila".
 - **Portões:** `python .tools/guardrails.py` (gdlint + regras do projeto),
   `python .tools/run_tests.py` (suíte GUT em `test/`) e o parser do Godot
   (`--headless --path . --editor --quit`). O pre-commit do Lefthook

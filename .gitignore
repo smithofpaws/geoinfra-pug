@@ -53,3 +53,7 @@ __pycache__/
 # Configuracao local por maquina do Claude Code e worktrees de agentes
 .claude/settings.local.json
 .claude/worktrees/
+
+# Fila automatica (.tools/queue_runner.py): estado que os hooks gravam entre uma sessao e outra
+# (medida de contexto, card em andamento) e o arquivo stop. Por maquina, nunca versionado.
+.claude/queue/

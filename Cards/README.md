@@ -6,7 +6,8 @@ implementação.
 
 O backlog solto continua no `IDEAS.md` (organizado por módulo). Uma ideia vira
 card pela entrevista da skill `godot-session-setup`; um card `ready` é executado
-pelo pipeline (`.claude/workflows/godot-feature-pipeline.js`).
+pelo pipeline (`.claude/workflows/godot-feature-pipeline.js`), nas sessões da fila
+automática (`.tools\run_queue.bat`; detalhe na skill, seção "Modo fila").
 
 ## O que é e o que não é um card
 

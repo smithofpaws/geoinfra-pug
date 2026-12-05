@@ -250,8 +250,38 @@ non-goals nem sobre os fundamentos do domínio. É transcrição de escopo, não
 
 Ativado só por pedido explícito: "roda a fila", "modo automático", ou equivalente.
 
+### Quem executa: sempre o runner
+
+**O pipeline só roda nas sessões que o runner abre** (`.tools/queue_runner.py`; decisão
+do dev de 2026-12-05, ideia trazida do 3d World). O runner marca cada sessão com
+`PUG_QUEUE_RUNNER=1`, e o hook `PreToolUse` de `Workflow` (`.tools/claude_hooks.py`)
+recusa o `godot-feature-pipeline` sem essa marca. Assim um card inteiro nunca é cobrado
+de uma conversa, que ficaria sem tokens no meio dele.
+
+Numa **sessão interativa**, "roda a fila" é só lançar o runner:
+
+1. Confira que nenhum runner está vivo: `python .tools/queue_runner.py status` e a
+   cauda do `runner-*.log` mais recente em `%TEMP%\pug-queue\` (a última linha,
+   `queue_runner: <ação> — <motivo>`, diz por que ele encerrou). No Windows, um
+   processo `python.exe` com `queue_runner` na linha de comando é um runner vivo,
+   inclusive dormindo até um reset. Dois runners na mesma árvore se atropelam.
+2. Sem runner vivo, lance `.tools\run_queue.bat` como tarefa de fundo
+   (`run_in_background`). Ele usa a conta de quem o lança (decisão do dev de
+   2026-12-05); `--account <nome>` escolhe outra. Com um card `in_progress` de um run
+   morto, acrescente `--resume <session-N.log>`. No Linux não há `.bat`:
+   `setsid nohup python .tools/queue_runner.py > /tmp/pug-queue-runner.log 2>&1 &`.
+3. Diga o que lançou e encerre o turno. Acompanhar depois é
+   `python .tools/queue_runner.py status` e a cauda do log, nunca reler código ou card.
+
+Nunca rode `queue_runner.py` direto como tarefa de fundo no Windows: o `claude -p`
+seguinte herda o console morto e nasce morto (código 0xC0000142, lição do 3d World).
+O `.bat` sobe o runner num console próprio e só acompanha o log.
+
+### A sessão do runner
+
 Aqui o **orquestrador** coordena e os subagentes **Sonnet** implementam, revisam,
-corrigem e fazem o smoke. Um card por vez.
+corrigem e fazem o smoke. Um card por vez. Ninguém responde perguntas (é `claude -p`):
+nada de `AskUserQuestion`, e decisão que só o dev pode tomar vira card `blocked`.
 
 ### Pré-condições, checadas antes de começar
 
@@ -266,7 +296,8 @@ Se qualquer uma falhar, pare e diga qual — não tente contornar.
 
 O repositório fica em `master`. Na primeira vez, crie uma branch `cards/<data>` e
 commite todos os cards da fila nela — um commit por card, mensagem referenciando o
-id. Não commite direto em `master` sem o dev pedir.
+id. Se a sessão já começa numa branch `cards/...` (uma sessão anterior do runner),
+siga nela. Não commite direto em `master` sem o dev pedir.
 
 ### O laço
 
@@ -275,13 +306,55 @@ Para cada card `ready`, na ordem do índice:
 1. `status: in_progress` no `card.md` e no índice.
 2. Rode `.claude/workflows/godot-feature-pipeline.js` com `args: {cardId, root}`, onde
    `root` é o caminho absoluto do checkout **nesta máquina** (muda entre os 3 PCs; sem ele o
-   workflow para antes do primeiro agente).
+   workflow para antes do primeiro agente; o prompt do runner o traz). Espere o run em
+   primeiro plano: ele morre se o turno terminar com ele em voo.
 3. Leia o resultado estruturado.
 4. **Se passou:** `status: done`, marque os ACs provados (confira as caixas contra
    a coluna de veredito do `smoke.md`, nunca contra a narrativa), atualize o
-   índice, commite.
-5. **Se falhou:** `status: blocked`, motivo em `review.md`, **pare a fila** e
-   apresente a situação ao dev.
+   índice, commite. Se o resultado traz `compact` (a fase Compact reduziu um markdown
+   acima do teto), commite o que ela mudou num commit à parte, depois do card.
+5. **Se falhou:** `status: blocked`, motivo em `review.md`, **pare a fila**: grave o
+   handoff e encerre o turno. Não reverta nem commite o trabalho do card; a árvore fica
+   para o dev, e o runner não reabre.
+6. Ao encerrar por qualquer outro motivo, commite o handoff: o runner só reabre com o
+   working tree limpo.
+
+### Teto de contexto: 40% fecha a sessão, o runner abre outra
+
+Cada card deixa na sessão o resultado do pipeline, o fecho e o commit. Para a sessão
+nunca chegar à compactação no meio de um fecho, o hook `PreToolUse` de `Workflow` mede o
+contexto a cada disparo (tokens de entrada da última chamada, lidos do transcript: a
+fórmula do `used_percentage` do statusLine) e **recusa iniciar outro card acima do teto**
+(40%; `--limit` ou `PUG_QUEUE_CONTEXT_LIMIT`). Retomar o card já em andamento continua
+liberado.
+
+Ao receber a recusa: termine o card aberto, grave o handoff com o próximo card no
+"Próximo passo concreto", commite e **encerre o turno**. Não insista nem contorne. O hook
+`Stop` grava a medida em `.claude/queue/state.json` (gitignored), e o runner abre uma
+sessão nova, com contexto zerado.
+
+### Limite de uso
+
+Quando a sessão morre com "You've hit your 5-hour limit · resets …" (ou o semanal), o
+runner dorme até o reset (+2 min) e reabre sozinho. Se havia card em voo, ele fica
+`in_progress` com a árvore do run, e a sessão seguinte é de **retomada** (até 4 por
+card): ela lê o log da sessão morta e, se o run já tinha terminado, só faz o fecho;
+senão mede a árvore (parser e guardrails) e dispara o pipeline com
+`args.resume` (o Design valida a `spec.md` existente e o Implement completa a árvore, em
+vez de refazer). Nada do card se reverte. Reset que o runner não sabe ler (o aviso antigo
+de limite do modelo, sem horário) para a fila.
+
+### Parar e acompanhar
+
+- `python .tools/queue_runner.py stop`: o hook recusa o próximo card, a sessão fecha o
+  aberto e encerra, e o runner para. Um limite no meio do card ainda é retomado; a
+  parada vale para o card seguinte.
+- `python .tools/queue_runner.py status`: o estado que os hooks gravaram.
+- `python .tools/queue_runner.py --dry-run`: as pré-condições e o prompt, sem abrir sessão.
+- Logs: `%TEMP%\pug-queue\runner-<data-hora>.log` e, por sessão,
+  `%TEMP%\pug-queue\<data-hora>\session-N.log`.
+- Matar o processo do runner no meio de um card deixa o card `in_progress` e a árvore
+  suja; quem limpa é o dev (ou `--resume`).
 
 ### Por que a fila para em vez de seguir
 
@@ -291,6 +364,8 @@ working tree ficar sujo de forma inesperada.
 
 ### O que a fila nunca faz
 
+- **Rodar numa sessão interativa.** O laço é só das sessões do runner; a conversa
+  lança o runner, e o hook recusa o pipeline sem `PUG_QUEUE_RUNNER=1`.
 - **Entrevistar.** Card `todo` não entra. A fila executa escopo já acordado; ela não
   cria escopo.
 - **Pular um portão.** Sem `--no-verify`, sem `LEFTHOOK=0`. Se o commit não passa, o
@@ -309,7 +384,7 @@ Grave `.claude/handoff/latest.md` **sempre que**:
 - o dev disser que está parando, ou algo equivalente ("por hoje é isso", "amanhã
   continuo", "vou almoçar");
 - um card fechar ou for bloqueado;
-- a fila parar;
+- a fila parar, ou o hook recusar o próximo card pelo teto de contexto;
 - você perceber que o contexto está longo e uma compactação vem por aí.
 
 Não espere ser pedido. Um handoff que não foi escrito porque a sessão acabou de

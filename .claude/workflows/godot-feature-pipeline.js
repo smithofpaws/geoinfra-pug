@@ -1,14 +1,15 @@
 export const meta = {
   name: 'godot-feature-pipeline',
   description: 'Entrega um card do PUG: design, TDD, portao automatizado, review em laco e smoke test com PNG.',
-  whenToUse: 'Quando um card em Cards/ esta com status ready e o dev pediu para executa-lo. Passe args: { cardId: "0001-slug", root: "<caminho absoluto do checkout, ou da worktree>" }. O root e obrigatorio: o caminho do projeto muda de maquina para maquina.',
+  whenToUse: 'Quando um card em Cards/ esta com status ready e o dev pediu para executa-lo. Passe args: { cardId: "0001-slug", root: "<caminho absoluto do checkout, ou da worktree>" }. O root e obrigatorio: o caminho do projeto muda de maquina para maquina. Na retomada de um run morto (o runner da fila), acrescente resume: "<o que ja foi feito, em uma frase>".',
   phases: [
     { title: 'Design', detail: 'le o card e escreve spec.md com contrato tipado e mapeamento AC-prova' },
     { title: 'Implement', detail: 'TDD: teste vermelho, implementacao minima, verde' },
-    { title: 'Gate', detail: 'guardrails.py + suite GUT + parser do Godot' },
+    { title: 'Gate', detail: 'guardrails.py + suite GUT + parser do Godot; mede os markdowns contra o teto' },
     { title: 'Review', detail: 'LGPD, contratos de dados, regressao, cobertura de AC' },
     { title: 'Fix', detail: 'aplica so os findings bloqueantes' },
     { title: 'Smoke', detail: 'roda o programa e captura PNG por AC visual' },
+    { title: 'Compact', detail: 'so com o card aprovado e um markdown acima do teto: reduz o arquivo sem perder regra, ou o devolve como estava' },
   ],
 }
 
@@ -90,12 +91,42 @@ const SPEC_SCHEMA = {
 const GATE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['guardrails_clean', 'tests_passed', 'parser_clean'],
+  required: ['guardrails_clean', 'tests_passed', 'parser_clean', 'markdown_acima'],
   properties: {
     guardrails_clean: { type: 'boolean' },
     tests_passed: { type: 'boolean' },
     parser_clean: { type: 'boolean' },
+    markdown_acima: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'A lista `acima` do JSON de python .tools/teto_markdown.py --json, verbatim',
+    },
     output: { type: 'string', description: 'Trecho relevante da saida em caso de falha' },
+  },
+}
+
+const COMPACT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['files', 'conferir_passed', 'restored', 'files_touched', 'notes'],
+  properties: {
+    files: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['file', 'chars_before', 'chars_after'],
+        properties: {
+          file: { type: 'string' },
+          chars_before: { type: 'integer' },
+          chars_after: { type: 'integer', description: 'A medida final no disco, pelo teto_markdown.py' },
+        },
+      },
+    },
+    conferir_passed: { type: 'boolean' },
+    restored: { type: 'boolean', description: 'true quando os arquivos voltaram ao que eram antes da fase' },
+    files_touched: { type: 'array', items: { type: 'string' } },
+    notes: { type: 'string' },
   },
 }
 
@@ -156,6 +187,25 @@ if (!cardId) {
 }
 const cardDir = ROOT + '/Cards/' + cardId
 
+// Retomada (runner da fila: a sessao anterior morreu num limite de uso com o run em
+// voo e a arvore ja tem o trabalho): a nota chega em args.resume e o Design e o
+// Implement a leem para validar a spec.md e completar a arvore em vez de refazer.
+const resumeNote = input.resume ? String(input.resume) : ''
+const RESUME_DESIGN = resumeNote ? [
+  '',
+  'RETOMADA: ' + resumeNote,
+  'A spec.md ja existe em ' + cardDir + '/spec.md: leia-a, valide-a contra o card e devolva o',
+  'estruturado a partir dela; nao a reescreva, a arvore ja foi escrita sobre esse contrato.',
+] : []
+const RESUME_IMPLEMENT = resumeNote ? [
+  '',
+  'RETOMADA: ' + resumeNote,
+  'A arvore ja contem a implementacao do run anterior: `git status --short` e `git diff` ANTES',
+  'de escrever; complete o que falta em vez de reescrever; nunca `git checkout --`, `git restore`,',
+  '`git stash` nem reverter arquivo; se os portoes ja estao verdes sobre a arvore, confirme e',
+  'reporte (a fase Gate roda a suite inteira).',
+] : []
+
 // Contexto comum. Os portoes sao comandos reais, ja verificados neste projeto —
 // nenhum agente deve inventar uma variante.
 const CONTEXT = [
@@ -191,7 +241,7 @@ const spec = await agent(
     'Nao escreva codigo de producao nem testes nesta fase.',
     'Todo AC do card precisa aparecer no mapeamento AC -> prova. Um AC sem prova e um',
     'card que vai fechar sem estar pronto.',
-  ].join('\n'),
+  ].concat(RESUME_DESIGN).join('\n'),
   { label: 'design:' + cardId, phase: 'Design', schema: SPEC_SCHEMA },
 )
 
@@ -214,7 +264,7 @@ await agent(
     'nao fabrique teste para modulos de cena (scenes/Modulos/, scenes/Complementares/,',
     'main.gd, barraprincipal.gd) nem para caminhos de rede/UI.',
     'Ao terminar, rode os tres portoes acima e so entao reporte.',
-  ].join('\n'),
+  ].concat(RESUME_IMPLEMENT).join('\n'),
   { label: 'implement:' + cardId, phase: 'Implement', model: 'sonnet' },
 )
 
@@ -235,6 +285,8 @@ while (round < MAX_ROUNDS) {
       '  2. python .tools/run_tests.py',
       '  3. parser do Godot (Windows: "C:/Program Files/Godot/Godot_console.exe";',
       '     Linux: godot) com --headless --path . --editor --quit',
+      'Depois, a medida (nunca reprova o portao): python .tools/teto_markdown.py --json;',
+      'devolva em `markdown_acima` a lista `acima` desse JSON, verbatim (vazia se nada passou do teto).',
       'Nao conserte nada. Voce e o medidor, nao o consertador.',
       'Em caso de falha, inclua em `output` o trecho da saida que mostra a causa.',
     ].join('\n'),
@@ -329,6 +381,67 @@ const gateOk = lastGate
   && lastGate.guardrails_clean && lastGate.tests_passed && lastGate.parser_clean
 const passed = Boolean(gateOk) && blockers.length === 0 && Boolean(smoke && smoke.smoke_passed)
 
+// --------------------------------------------------------------- Compact ----
+// Teto dos markdowns de toda sessao (ideia do 3d World, 2026-11-29): o CLAUDE.md
+// importa o AGENTS.md, que importa o FORMATACAO.md, e os dois entram em toda sessao
+// e em todo agente deste pipeline. O teto de cada um mora em .tools/teto_markdown.py
+// (fonte unica); o Gate o mede. Acima dele, esta fase reduz o arquivo sozinha, sem o
+// dev pedir. So com o card aprovado: o card que falha fica com a arvore para o dev, e
+// o proximo card aprovado mede de novo. Ela nunca muda o veredito nem para a fila: se
+// o --conferir nao passa, os arquivos voltam ao que eram.
+const acima = (lastGate && Array.isArray(lastGate.markdown_acima)) ? lastGate.markdown_acima : []
+let compact = null
+if (passed && acima.length > 0) {
+  phase('Compact')
+  compact = await agent(
+    [
+      'Voce e a fase Compact do pipeline. Sem skill propria: siga esta instrucao inline.',
+      '',
+      'Acima do teto (python .tools/teto_markdown.py): ' + acima.join(', ') + '.',
+      'Esses arquivos entram no contexto de toda sessao e de todo agente do pipeline (o CLAUDE.md',
+      'importa o AGENTS.md, que importa o FORMATACAO.md), entao cada linha custa em todo card.',
+      'Reduza cada um ate o alvo que o teto_markdown.py mostra, sem perder regra. O dev nunca',
+      'precisa pedir isto: e automatico, e esta fase nunca derruba o card nem para a fila.',
+      '',
+      'LIMITE: so pode editar os arquivos acima e .claude/rules/*.md. NAO rode `git add`/`git commit`/',
+      '`git stash`/`git checkout`/`git reset`. NAO toque em codigo, teste, card, indice, spec,',
+      'review.md nem smoke.md.',
+      '',
+      CONTEXT,
+      '',
+      'Passos, nesta ordem:',
+      '1. Copie cada arquivo para fora do repositorio (seu diretorio de rascunho) antes de editar.',
+      '2. Fica: regra transversal (vale para qualquer card: arquitetura, LGPD, convencoes',
+      '   multi-curso, interface, git) e os pinos que o --conferir exige (a tabela ARQUIVOS de',
+      '   .tools/teto_markdown.py, entre eles a linha `@FORMATACAO.md` do AGENTS.md). Sai: historico',
+      '   ("antes", "foi assim que", "desde a versao X"), exemplo repetido, a mesma regra dita duas',
+      '   vezes e o detalhe que so importa a quem mexe numa area especifica. `git log -p -- <arquivo>`',
+      '   mostra o que cresceu desde a ultima compactacao.',
+      '3. Detalhe de area vai para .claude/rules/<tema>.md, com frontmatter `paths:` listando so os',
+      '   arquivos e pastas daquela area (ex.: o detalhe de release em .claude/rules/release.md, com',
+      '   paths ferramentas/publicar_release.ps1, export_presets.cfg e standalone_scripts/io/atualizador.gd):',
+      '   o Claude Code so o carrega quando um desses arquivos e lido. Leve o titulo da secao junto e',
+      '   deixe no arquivo de origem uma linha apontando o .md da regra. Historico sai sem destino: o',
+      '   git guarda a versao longa; cite no cabecalho do arquivo o commit dela (`git rev-parse --short HEAD`).',
+      '4. Escreva no idioma, no tom e na quebra de linha do arquivo; LF.',
+      '5. Rode `python .tools/teto_markdown.py --conferir`: teto, os titulos da versao do HEAD (no',
+      '   arquivo ou em .claude/rules/), os pinos e o `paths:` de cada regra. Acima do alvo, volte ao',
+      '   passo 2. Vermelho: conserte e rode de novo, uma vez. Ainda vermelho: copie as copias do',
+      '   passo 1 de volta, apague o que criou em .claude/rules/ e devolva `restored: true`.',
+      '',
+      'Devolva files (chars_before e chars_after de cada arquivo, a medida final no disco),',
+      'conferir_passed, restored, files_touched e notes (o que saiu e para onde foi, em uma ou duas frases).',
+    ].join('\n'),
+    { label: 'compact:' + cardId, phase: 'Compact', model: 'sonnet', schema: COMPACT_SCHEMA },
+  )
+  if (compact) {
+    log('Compact: ' + compact.files.map(f => f.file + ' de ' + f.chars_before + ' para ' + f.chars_after).join(', ') +
+      (compact.restored ? ' (restaurado: o --conferir nao passou)' : ''))
+  } else {
+    log('Compact: o agente nao devolveu resultado; os markdowns ficam como estavam')
+  }
+}
+
 log('Card ' + cardId + ': ' + (passed ? 'PASSOU' : 'FALHOU') + ' apos ' + round + ' rodada(s)')
 
 return {
@@ -340,4 +453,5 @@ return {
   remainingFindings: lastReview ? lastReview.findings : [],
   blockingFindings: blockers,
   smoke: smoke,
+  compact: compact,
 }
