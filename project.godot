@@ -21,7 +21,8 @@ run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.141176, 0.141176, 0.141176, 1)
 boot_splash/show_image=false
-config/icon="res://icon.svg"
+config/icon="res://icone/pug.svg"
+config/windows_native_icon="res://icone/pug.ico"
 
 [autoload]
 
