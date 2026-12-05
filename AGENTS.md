@@ -57,7 +57,7 @@ rodar comandos; reforçar o hábito de **commitar cedo e por tema** (um commit =
 clara em português). Lembrar que commit local já é ponto de retorno; o push leva ao GitHub (backup
 e sincroniza os 3 PCs).
 
-- **Remoto:** `origin` = `https://github.com/smithofpaws/pug.git` (**público** — é de lá que o
+- **Remoto:** `origin` = `https://github.com/smithofpaws/geoinfra-pug.git` (**público** — é de lá que o
   atualizador automático baixa as releases; ver "Distribuição e atualização"). Autenticação por
   **HTTPS + Git Credential Manager** (no 1º push/pull de cada máquina abre o navegador para login;
   depois fica salvo). Existe chave SSH local não vinculada à conta — por isso usa-se HTTPS.
@@ -191,9 +191,14 @@ pela emulação Prism, mais lenta.
 
 ## Distribuição e atualização
 
-O programa se atualiza sozinho a partir das **releases do GitHub** (`smithofpaws/pug`, público).
+O programa se atualiza sozinho a partir das **releases do GitHub** (`smithofpaws/geoinfra-pug`, público).
 Cliente: `standalone_scripts/io/atualizador.gd` (`class_name Atualizador`), disparado pelo `main.gd`
 — a rede e o I/O ficam no main, a `JanelaConfiguracoes` só emite o sinal `verificar_atualizacoes`.
+
+Até a 1.1.3 o repositório se chamava `smithofpaws/pug` (renomeado em 2026-12-05). As cópias
+instaladas dessas versões ainda o procuram por esse nome e chegam ao novo pelo redirecionamento do
+GitHub. **Nunca crie outro repositório `pug` nessa conta:** ele tomaria o endereço antigo e cortaria a
+atualização delas.
 
 - **Versão do programa:** `project.godot` → `application/config/version` (ex.: `"1.0.0"`), espelhada
   em `export_presets.cfg` (`application/file_version`/`product_version`, com 4 componentes:
